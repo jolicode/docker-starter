@@ -30,7 +30,7 @@ ARG PHP_VERSION
 # Minimal patch version of each PHP branch, to bump after a security release: it
 # invalidates the build cache (local and registry) of the PHP packages, which would
 # keep the vulnerable version otherwise, and the build fails until Sury publishes it
-ARG PHP_MIN_VERSIONS="8.3.36 8.4.27 8.5.12"
+ARG PHP_MIN_VERSIONS="8.3.36 8.4.27 8.5.12 8.6.0"
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -130,10 +130,10 @@ RUN apt-get update \
 #     && chmod +x /usr/local/bin/sudo
 
 # Composer
-COPY --from=composer/composer:2.10.0 /usr/bin/composer /usr/bin/composer
+COPY --from=composer/composer:2.11.3 /usr/bin/composer /usr/bin/composer
 
 # Pie
-RUN curl -L --output /usr/local/bin/pie https://github.com/php/pie/releases/download/1.4.5/pie.phar \
+RUN curl -L --output /usr/local/bin/pie https://github.com/php/pie/releases/download/1.6.1/pie.phar \
     && chmod +x /usr/local/bin/pie
 
 # Autocompletion
