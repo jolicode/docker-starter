@@ -17,10 +17,10 @@
   * Replace maildev with Mailpit
 * PHP
   * Drop support for PHP < 8.3
-  * Add support for PHP 8.4, 8.5
+  * Add support for PHP 8.4, 8.5, 8.6
   * Add support for pie
   * Add some PHP tooling (PHP-CS-Fixer, PHPStan, Twig-CS-Fixer)
-  * Update Composer to version 2.8
+  * Update Composer to version 2.11
   * Require a minimal patch version of PHP, to force the upgrade after a security release
 * Builder
   * Update NodeJS to version 20.x LTS
