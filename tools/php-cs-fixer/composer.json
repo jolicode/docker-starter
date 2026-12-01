@@ -1,7 +1,7 @@
 {
     "type": "project",
     "require": {
-        "friendsofphp/php-cs-fixer": "^3.95.2"
+        "friendsofphp/php-cs-fixer": "^3.95.32"
     },
     "config": {
         "platform": {
