@@ -100,7 +100,7 @@ FROM php-base AS builder
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-ARG NODEJS_VERSION=24.x
+ARG NODEJS_VERSION=26.x
 RUN curl -s https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /usr/share/keyrings/nodesource.gpg \
     && echo "deb [signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODEJS_VERSION} nodistro main" > /etc/apt/sources.list.d/nodesource.list
 
@@ -115,6 +115,9 @@ RUN apt-get update \
         "unzip" \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* /usr/share/doc/* \
+    # Node.js no longer ships Corepack since version 25
+    && npm install -g corepack@0.37.0 \
+    && npm cache clean --force \
     && corepack enable \
     && yarn set version stable
 
