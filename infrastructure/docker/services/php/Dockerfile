@@ -4,7 +4,7 @@
 # depend on the umask of the checkout (664 files with a 002 umask, 644 on the CI).
 # They are copied as late as possible, so that a cache miss only rebuilds cheap steps.
 
-FROM debian:13.7-slim AS php-base
+FROM debian:13.8-slim AS php-base
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -100,7 +100,7 @@ FROM php-base AS builder
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-ARG NODEJS_VERSION=24.x
+ARG NODEJS_VERSION=26.x
 RUN curl -s https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /usr/share/keyrings/nodesource.gpg \
     && echo "deb [signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODEJS_VERSION} nodistro main" > /etc/apt/sources.list.d/nodesource.list
 
@@ -115,6 +115,9 @@ RUN apt-get update \
         "unzip" \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* /usr/share/doc/* \
+    # Node.js no longer ships Corepack since version 25
+    && npm install -g corepack@0.37.0 \
+    && npm cache clean --force \
     && corepack enable \
     && yarn set version stable
 
@@ -130,10 +133,10 @@ RUN apt-get update \
 #     && chmod +x /usr/local/bin/sudo
 
 # Composer
-COPY --from=composer/composer:2.11.3 /usr/bin/composer /usr/bin/composer
+COPY --from=composer/composer:2.11.4 /usr/bin/composer /usr/bin/composer
 
 # Pie
-RUN curl -L --output /usr/local/bin/pie https://github.com/php/pie/releases/download/1.6.1/pie.phar \
+RUN curl -L --output /usr/local/bin/pie https://github.com/php/pie/releases/download/1.6.4/pie.phar \
     && chmod +x /usr/local/bin/pie
 
 # Autocompletion
@@ -259,7 +262,7 @@ HEALTHCHECK --interval=10s --timeout=5s --retries=3 \
 
 CMD ["sh", "-c", "exec /usr/sbin/php-fpm${PHP_VERSION}"]
 
-FROM nginx:1.29-alpine AS nginx
+FROM nginx:1.31-alpine AS nginx
 
 COPY nginx/conf.d/default.conf /etc/nginx/conf.d/default.conf
 

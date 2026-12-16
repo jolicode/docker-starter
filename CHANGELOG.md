@@ -23,7 +23,7 @@
   * Update Composer to version 2.11
   * Require a minimal patch version of PHP, to force the upgrade after a security release
 * Builder
-  * Update NodeJS to version 20.x LTS
+  * Update NodeJS to version 26.x LTS
   * Add support for autocomplete (composer & symfony)
 * Docker:
   * Add a dockerfile linter
