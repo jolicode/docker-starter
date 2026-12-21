@@ -41,6 +41,7 @@
   * Upgrade base to Debian Bookworm (12.5)
 * Documentation
   * Add a cookbook to use Symfony Reprise (Vite), with Hot Module Replacement
+  * Rewrite the redirection.io cookbook: agent v3 as a reverse proxy in front of the frontend, instead of the agent v2 and the nginx module
 
 ## 3.11.0 (2023-05-30)
 

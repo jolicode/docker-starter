@@ -768,81 +768,108 @@ MERCURE_JWT_TOKEN=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJtZXJjdXJlIjp7InN1YnNjc
 
 <summary>Read the cookbook</summary>
 
-In order to use redirection.io, you should add the following content to the
-`docker-compose.yml` file to run the agent:
+The [redirection.io](https://redirection.io) agent runs as a reverse proxy
+between the router and the frontend: `router (TLS) -> redirectionio -> frontend`.
 
-```yaml
-services:
-    redirectionio-agent:
-        build: services/redirectionio-agent
-```
-
-Add the following file `infrastructure/docker/services/redirectionio-agent/Dockerfile`:
+Add the following file `infrastructure/docker/services/redirectionio/Dockerfile`
+(redirection.io publishes no Docker image; take the version and the SHA-256 sums
+from https://packages.redirection.io/dist/stable/3/any/):
 
 ```Dockerfile
-FROM alpine:3.12 AS alpine
+FROM alpine:3.23
 
-WORKDIR /tmp
+ARG AGENT_VERSION=3.4.0
+ARG AGENT_SHA256_AMD64=49fa312aaf3b5bd1baa087b1791710499ca9e76f5fe02e54176ed5ffcf2558d0
+ARG AGENT_SHA256_AARCH64=0f75b2dda30a1a6f8204fd7845f754af862250f72998bdc85e055d0d23989f65
+ARG TARGETARCH
 
-RUN apk add --no-cache wget ca-certificates \
-    && wget https://packages.redirection.io/dist/stable/2/any/redirectionio-agent-latest_any_amd64.tar.gz \
-    && tar -xzvf redirectionio-agent-latest_any_amd64.tar.gz
+RUN set -eux; \
+    case "${TARGETARCH}" in \
+        amd64) arch=amd64; sha256="${AGENT_SHA256_AMD64}" ;; \
+        arm64) arch=aarch64; sha256="${AGENT_SHA256_AARCH64}" ;; \
+        *) echo "Unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    apk add --no-cache ca-certificates; \
+    wget -q -O /tmp/agent.tar.gz "https://packages.redirection.io/dist/stable/3/any/${AGENT_VERSION}/redirectionio-agent_${AGENT_VERSION}-1_any_${arch}.tar.gz"; \
+    echo "${sha256}  /tmp/agent.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/agent.tar.gz -C /tmp; \
+    install -m 0755 /tmp/redirection-agent/redirectionio-agent /usr/local/bin/redirectionio-agent; \
+    rm -rf /tmp/agent.tar.gz /tmp/redirection-agent /tmp/.scripts; \
+    mkdir -p /var/lib/redirectionio
 
-FROM scratch
-
-# Binary copied from tar
-COPY --from=alpine /tmp/redirection-agent/redirectionio-agent /usr/local/bin/redirectionio-agent
-
-# Configuration, can be replaced by your own
-COPY etc /etc
-
-# Root SSL Certificates, needed as we do HTTPS requests to our service
-COPY --from=alpine /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY agent.yml /etc/redirectionio/agent.yml
 
 CMD ["/usr/local/bin/redirectionio-agent"]
 ```
 
-Add `infrastructure/docker/services/redirectionio-agent/etc/redirectionio/agent.yml`:
+Add `infrastructure/docker/services/redirectionio/agent.yml`:
 
 ```yaml
-instance_name: "my-instance-dev" ### You may want to change this
-listen: 0.0.0.0:10301
+instance:
+    name: "${REDIRECTIONIO_INSTANCE_NAME}"
+    # No traffic logs from a development stack
+    logging: false
+
+reverse_proxy:
+    listen:
+        - "tcp://0.0.0.0:80"
+    trusted_proxies:
+        x_forwarded_for: true
+        x_forwarded_host: true
+        x_forwarded_proto: true
+    agent:
+        project_key: "${REDIRECTIONIO_PROJECT_KEY}"
+        # Adds X-RedirectionIo-RuleIds to the responses
+        add_rule_ids_header: true
+    forward:
+        address: "frontend:8080"
+        tls: false
+        preserve_host: true
+        forwarded_for: "legacy"
 ```
 
-Then you'll need `wget`. In
-`infrastructure/docker/services/php/Dockerfile`, in stage `frontend`:
+In `docker-compose.yml`, add the service, and **move** the `traefik.*` labels of
+`frontend` to it, so that the router sends the traffic to the agent:
 
-```Dockerfile
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        wget \
-    && apt-get clean \
-    && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* /usr/share/doc/*
+```yaml
+services:
+    redirectionio:
+        build:
+            context: services/redirectionio
+        environment:
+            - REDIRECTIONIO_PROJECT_KEY
+            - REDIRECTIONIO_INSTANCE_NAME=local-${PROJECT_NAME}
+        depends_on:
+            - frontend
+        healthcheck:
+            test: ["CMD", "nc", "-z", "127.0.0.1", "80"]
+            interval: 5s
+            timeout: 3s
+            retries: 10
+        profiles:
+            - default
+        labels:
+            - "traefik.enable=true"
+            - "project-name=${PROJECT_NAME}"
+            - "traefik.http.routers.${PROJECT_NAME}-frontend.rule=Host(${PROJECT_DOMAINS})"
+            - "traefik.http.routers.${PROJECT_NAME}-frontend.tls=true"
+            - "traefik.http.routers.${PROJECT_NAME}-frontend-unsecure.rule=Host(${PROJECT_DOMAINS})"
+            - "traefik.http.routers.${PROJECT_NAME}-frontend-unsecure.middlewares=redirect-to-https@file"
+            - "traefik.http.services.${PROJECT_NAME}-redirectionio.loadbalancer.server.port=80"
 ```
 
-You can group this command with another one.
+The project key is a secret: never commit it. Export `REDIRECTIONIO_PROJECT_KEY`
+in your shell (and in a secret of the CI), or add it to `get_compose_environment()`
+in `.castor/docker.php`, read from a file ignored by git.
 
-Then, **after** installing nginx, you need to install the module:
+With Symfony, the agent is a proxy: `TRUSTED_PROXIES` (e.g. `private_ranges`)
+must cover it, as it covers the router.
 
-```Dockerfile
-RUN wget -q -O - https://packages.redirection.io/gpg.key | gpg --dearmor > /usr/share/keyrings/redirection.io.gpg \
-    && echo "deb [signed-by=/usr/share/keyrings/redirection.io.gpg] https://packages.redirection.io/deb/stable/2 focal main" | tee -a /etc/apt/sources.list.d/packages_redirection_io_deb.list \
-    && apt-get update \
-    && apt-get install libnginx-mod-redirectionio \
-    && apt-get clean \
-    && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* /usr/share/doc/*
+Check that a rule applies:
+
+```bash
+curl -skI https://<root_domain>/an-old-url | grep -i -e '^location' -e '^x-redirectionio'
 ```
-
-Finally, you need to edit
-`infrastructure/docker/services/php/nginx/conf.d/default.conf` to add the
-following configuration in the `server` block:
-
-```
-redirectionio_pass redirectionio-agent:10301;
-redirectionio_project_key "AAAAAAAAAAAAAAAA:BBBBBBBBBBBBBBBB";
-```
-
-**Don't forget to change the project key**.
 
 </details>
 
